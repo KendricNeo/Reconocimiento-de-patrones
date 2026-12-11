@@ -9,7 +9,7 @@
   #wrapper { position: relative; width: 100%; max-width: 1100px; margin: 0 auto; border: 2px solid #e5e7eb; }
   canvas { display: block; width: 100%; height: 620px; background: #ffffff; cursor: crosshair; }
 
-  /* Overlay inicial (15s para nombres y empezar) */
+  /* Overlay inicial / pausa */
   #overlay {
     position: absolute; inset: 0; background: rgba(255,255,255,0.94);
     display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -59,10 +59,10 @@
   <!-- Panel de configuración / pausa -->
   <div id="overlay">
     <h2 style="margin:0;">Reconocimiento de Patrones: Animales Acuáticos</h2>
-    <p style="margin:6px 0 0; color:#4b5563; font-size:14px;">
-      Clic izquierdo = <b>Equipo Azul</b> | Clic derecho o tecla <b>Space</b> sobre cursor rojo = <b>Equipo Rojo</b>
+    <p id="statusHint" style="margin:6px 0 0; color:#4b5563; font-size:14px;">
+      Clic izquierdo = <b>Equipo Azul</b> | Clic derecho o flechas + <b>Space</b> = <b>Equipo Rojo</b>
     </p>
-    <div id="prep-timer" class="timer-big">15s</div>
+    <div id="prep-timer" class="timer-big" style="display:none;">15s</div>
 
     <div class="teams-form">
       <div class="team-box blue-box">
@@ -134,7 +134,7 @@ const COLOR_MAP = {
 const TAM_RADIO = { pequeño: 22, mediano: 30, grande: 40 };
 
 let state = {
-  phase: "PAUSED", // PAUSED | PREP | PLAYING | ENDED
+  phase: "PAUSED",
   prepLeft: 15,
   matchLeft: 60,
   scoreBlue: 0,
@@ -143,7 +143,7 @@ let state = {
   nameRed: "Equipo Rojo",
   animalsBlue: [],
   animalsRed: [],
-  rings: [], // { x, y, color, alpha }
+  rings: [],
   currentQuestion: null,
   questionTimer: 0,
   nextQuestionIn: 2,
@@ -208,19 +208,17 @@ function generateQuestion() {
     }
   ];
 
-  // Elegir una pregunta que tenga al menos 1 respuesta válida en pantalla
   const valid = candidates.filter(q => pool.some(q.check));
   return valid.length ? valid[Math.floor(Math.random() * valid.length)] : candidates[0];
 }
 
-function startPrep() {
+function beginCountdownOrStart() {
+  state.nameBlue = (document.getElementById("nameBlue").value || "Equipo Azul").trim();
+  state.nameRed  = (document.getElementById("nameRed").value || "Equipo Rojo").trim();
   state.phase = "PREP";
   state.prepLeft = 15;
   prepTimerEl.textContent = "15s";
   prepTimerEl.style.display = "block";
-  overlay.style.display = "flex";
-  endPanel.style.display = "none";
-  questionBar.style.display = "none";
 }
 
 function startMatch() {
@@ -335,6 +333,7 @@ function finishMatch() {
 
 function resetToPaused() {
   state.phase = "PAUSED";
+  state.prepLeft = 15;
   state.matchLeft = 60;
   state.scoreBlue = 0;
   state.scoreRed = 0;
@@ -346,8 +345,13 @@ function resetToPaused() {
   overlay.style.display = "flex";
 }
 
-// Eventos
-document.getElementById("btnStart").addEventListener("click", startMatch);
+document.getElementById("btnStart").addEventListener("click", () => {
+  if (state.phase === "PAUSED") {
+    beginCountdownOrStart();
+  } else {
+    startMatch();
+  }
+});
 document.getElementById("btnReset").addEventListener("click", resetToPaused);
 
 canvas.addEventListener("contextmenu", e => e.preventDefault());
@@ -366,149 +370,4 @@ canvas.addEventListener("mousedown", e => {
 window.addEventListener("keydown", e => {
   if (state.phase !== "PLAYING") return;
   const step = 22;
-  if (e.key === "ArrowUp") state.redCursor.y = Math.max(100, state.redCursor.y - step);
-  if (e.key === "ArrowDown") state.redCursor.y = Math.min(canvas.height - 20, state.redCursor.y + step);
-  if (e.key === "ArrowLeft") state.redCursor.x = Math.max(canvas.width / 2 + 15, state.redCursor.x - step);
-  if (e.key === "ArrowRight") state.redCursor.x = Math.min(canvas.width - 15, state.redCursor.x + step);
-  if (e.code === "Space") {
-    e.preventDefault();
-    handleClickAt(state.redCursor.x, state.redCursor.y, "rojo");
-  }
-});
-
-// Temporizadores (1 Hz)
-setInterval(() => {
-  if (state.phase === "PREP") {
-    state.prepLeft -= 1;
-    prepTimerEl.textContent = `${Math.max(0, state.prepLeft)}s`;
-    if (state.prepLeft <= 0) startMatch();
-  } else if (state.phase === "PLAYING") {
-    state.matchLeft -= 1;
-    if (state.matchLeft <= 0) {
-      finishMatch();
-      return;
-    }
-
-    if (state.currentQuestion) {
-      state.questionTimer -= 1;
-      if (state.questionTimer <= 0) {
-        state.currentQuestion = null;
-        questionBar.style.display = "none";
-      }
-    } else {
-      state.nextQuestionIn -= 1;
-      if (state.nextQuestionIn <= 0) {
-        state.currentQuestion = generateQuestion();
-        state.questionTimer = 5;
-        state.nextQuestionIn = 2;
-        if (state.currentQuestion) {
-          questionBar.textContent = state.currentQuestion.text;
-          questionBar.style.display = "block";
-        }
-      }
-    }
-  }
-}, 1000);
-
-// Bucle de animación
-function updateAndDraw() {
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  const midX = canvas.width / 2;
-
-  // Mitades y línea divisoria
-  ctx.strokeStyle = "#111827";
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(midX, 0);
-  ctx.lineTo(midX, canvas.height);
-  ctx.stroke();
-
-  // Encabezados de equipos
-  ctx.textAlign = "center";
-  ctx.font = "bold 22px system-ui";
-  ctx.fillStyle = "#2563eb";
-  ctx.fillText("EQUIPO AZUL", midX / 2, 32);
-  ctx.fillStyle = "#dc2626";
-  ctx.fillText("EQUIPO ROJO", midX + midX / 2, 32);
-
-  ctx.font = "bold 26px system-ui";
-  ctx.fillStyle = "#111827";
-  ctx.fillText(state.scoreBlue, midX / 2, 62);
-  ctx.fillText(state.scoreRed, midX + midX / 2, 62);
-
-  // Reloj de partida arriba al centro
-  if (state.phase === "PLAYING") {
-    ctx.font = "bold 16px system-ui";
-    ctx.fillStyle = "#374151";
-    ctx.fillText(`Tiempo: ${state.matchLeft}s | Meta: 10 pts`, midX, 24);
-  }
-
-  // Actualizar y dibujar animales
-  const drawSide = (list, minX, maxX) => {
-    for (const a of list) {
-      if (state.phase === "PLAYING") {
-        a.x += a.vx;
-        a.y += a.vy;
-        if (a.x - a.r < minX) { a.x = minX + a.r; a.vx *= -1; }
-        if (a.x + a.r > maxX) { a.x = maxX - a.r; a.vx *= -1; }
-        if (a.y - a.r < 85)   { a.y = 85 + a.r; a.vy *= -1; }
-        if (a.y + a.r > canvas.height - 10) { a.y = canvas.height - 10 - a.r; a.vy *= -1; }
-      }
-
-      ctx.beginPath();
-      ctx.arc(a.x, a.y, a.r, 0, Math.PI * 2);
-      ctx.fillStyle = COLOR_MAP[a.color] || "#9ca3af";
-      ctx.globalAlpha = 0.22;
-      ctx.fill();
-      ctx.globalAlpha = 1;
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = COLOR_MAP[a.color] || "#4b5563";
-      ctx.stroke();
-
-      ctx.font = `${Math.round(a.r * 0.9)}px system-ui`;
-      ctx.fillText(a.emoji, a.x, a.y + a.r * 0.32);
-
-      if (a.particularidad) {
-        ctx.font = "bold 10px system-ui";
-        ctx.fillStyle = "#7c3aed";
-        ctx.fillText("★ ESP.", a.x, a.y - a.r - 4);
-      }
-    }
-  };
-
-  drawSide(state.animalsBlue, 0, midX);
-  drawSide(state.animalsRed, midX, canvas.width);
-
-  // Aros de retroalimentación (amarillo acierto / rojo fallo)
-  for (let i = state.rings.length - 1; i >= 0; i--) {
-    const rg = state.rings[i];
-    ctx.save();
-    ctx.globalAlpha = Math.max(0, rg.alpha);
-    ctx.strokeStyle = rg.color;
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.arc(rg.x, rg.y, rg.r, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-    rg.alpha -= 0.025;
-    if (rg.alpha <= 0) state.rings.splice(i, 1);
-  }
-
-  // Cursor indicador del Equipo Rojo (teclado o último clic derecho)
-  if (state.phase === "PLAYING") {
-    ctx.strokeStyle = "#dc2626";
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.arc(state.redCursor.x, state.redCursor.y, 12, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-
-  requestAnimationFrame(updateAndDraw);
-}
-
-// Inicia en PAUSED tras dar reiniciar, o abre preparación si quieres empezar directo
-resetToPaused();
-updateAndDraw();
-</script>
-</body>
-</html>
+  if (e.key === "ArrowUp") state.redCursor.y = Math.
